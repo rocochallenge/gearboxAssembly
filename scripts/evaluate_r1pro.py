@@ -1,4 +1,4 @@
-"""Reproducible R1Pro / R1 Lite planetary assembly evaluation.
+"""Reproducible R1Pro / R1 Lite / PiPER gearbox assembly evaluation.
 
 After sourcing scripts/env.sh, run e.g.:
     python scripts/evaluate_r1pro.py --headless --seed 42 --output /tmp/r1pro-42.json
@@ -6,7 +6,8 @@ After sourcing scripts/env.sh, run e.g.:
     python scripts/evaluate_r1pro.py --robot r1_lite --headless --first-four --seed 44 --fast_physics --output /tmp/r1lite-44.json
 
 Uses production physics, randomization, actions and scoring tolerances. Camera
-observations and dataset recording are disabled. The default endpoint is after
+observations are disabled unless --enable_cameras is requested; that flag saves
+three PNG previews per phase transition. Dataset recording is disabled. The default endpoint is after
 the first three gears; --first-four includes central-gear verification and
 --full-assembly also measures retention at episode end.
 The JSON result is authoritative (Kit shutdown can override process exit codes).
@@ -25,7 +26,7 @@ from unittest.mock import patch
 from isaaclab.app import AppLauncher
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--robot", choices=("r1_pro", "r1_lite"), default="r1_pro")
+parser.add_argument("--robot", choices=("r1_pro", "r1_lite", "piper"), default="r1_pro")
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--policy", choices=("feedback", "planetary", "legacy"), default="feedback")
 parser.add_argument("--output", type=Path, required=True)
@@ -38,6 +39,8 @@ AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
 if args.max_seconds is not None and args.max_seconds <= 0:
     parser.error("--max-seconds must be positive")
+if args.robot == "piper" and args.policy != "feedback":
+    parser.error("PiPER evaluation uses --policy feedback")
 os.environ["ROCO_ROBOT_BUNDLE"] = args.robot
 app = AppLauncher(args).app
 
@@ -62,12 +65,16 @@ class NoCamera:
 
 class EvaluationEnv(module.GalaxeaLabExternalEnv):
     def _setup_scene(self):
+        if args.enable_cameras:
+            return super()._setup_scene()
         # Only the sensor constructor is replaced. All rigid bodies and their
         # material properties are built by the production scene setup.
         with patch.object(module, "Camera", NoCamera):
             super()._setup_scene()
 
     def _get_observations(self):
+        if args.enable_cameras:
+            return super()._get_observations()
         return {"policy": {}}
 
     def _write_hdf5_episode(self, success):
@@ -184,6 +191,15 @@ def snapshot(env):
         "active_arm": arm_name,
         "active_ee_pose": active_ee[0].tolist(),
         "active_arm_joints": env.robot.data.joint_pos[0, arm.joint_ids].tolist(),
+        "active_gripper_joints": env.robot.data.joint_pos[0, env.robot.find_joints(f"{arm_name}_gripper_finger_joint.*")[0]].tolist()
+        if args.robot == "piper" else None,
+        "active_gripper_targets": env.robot.data.joint_pos_target[0, env.robot.find_joints(f"{arm_name}_gripper_finger_joint.*")[0]].tolist()
+        if args.robot == "piper" else None,
+        "controller": {
+            name: getattr(policy, "_" + name)[0].tolist()
+            for name in ("motion_target", "position_bias", "orientation_bias")
+            if getattr(policy, "_" + name, None) is not None
+        } if args.robot == "piper" else None,
         "pick_attempt": getattr(policy, "_pick_attempt", None),
         "insert_attempt": getattr(policy, "_insert_attempt", None),
         "seated": seated,
@@ -200,6 +216,7 @@ def snapshot(env):
 
 
 args.output.parent.mkdir(parents=True, exist_ok=True)
+args.output.unlink(missing_ok=True)
 log_path = args.output.with_suffix(".log")
 trace_path = args.output.with_suffix(".jsonl")
 cfg = GalaxeaLabExternalEnvCfg()
@@ -217,7 +234,7 @@ elif args.policy == "planetary":
     cfg.rule_policy_class = PlanetaryOnlyR1ProPolicy if args.robot == "r1_pro" else PlanetaryOnlyR1LitePolicy
     cfg.episode_length_s = cfg.rule_policy_class.EPISODE_LENGTH_S
 else:
-    cfg.rule_policy_class = R1ProRulePolicy if args.robot == "r1_pro" else R1LiteFeedbackPolicy
+    cfg.rule_policy_class = cfg.robot_bundle.rule_policy_class
     cfg.episode_length_s = cfg.rule_policy_class.EPISODE_LENGTH_S
 
 with log_path.open("w") as log, trace_path.open("w") as trace, torch.inference_mode():
@@ -236,6 +253,14 @@ with log_path.open("w") as log, trace_path.open("w") as trace, torch.inference_m
             trace.write(json.dumps(record) + "\n")
             trace.flush()
         if state != last_state:
+            if args.enable_cameras:
+                from PIL import Image
+                preview = args.output.parent / (args.output.stem + "_images")
+                preview.mkdir(exist_ok=True)
+                for camera in ("head", "left_hand", "right_hand"):
+                    Image.fromarray(env.obs[f"{camera}_rgb"][0].cpu().numpy()).save(
+                        preview / f"{record['simulation_seconds']:07.2f}_{state[0]}_{state[1]}_{camera}.png"
+                    )
             print(
                 f"t={record['simulation_seconds']:6.2f} gear={state[0]} state={state[1]} seated={record['seated']}",
                 flush=True,

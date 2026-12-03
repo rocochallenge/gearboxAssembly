@@ -1,7 +1,7 @@
 # RoCo Challenge: Gearbox Assembly
 
 An Isaac Lab simulation for bimanual gearbox assembly with Galaxea R1, R1 Lite,
-and R1Pro robots. It includes scripted assembly, partial-assembly and recovery
+R1Pro, and tabletop dual PiPER robots. It includes scripted assembly, partial-assembly and recovery
 scenarios, camera recording, and an ACT policy runner for the original R1.
 
 See the [RoCo Challenge @ AAAI 2026](https://rocochallenge.github.io/RoCo2026/doc.html)
@@ -71,6 +71,7 @@ Choose a robot before starting the Python process:
 | R1Pro (default) | `r1_pro` |
 | R1 Lite | `r1_lite` |
 | Original R1 | `r1` |
+| Dual PiPER | `piper` (alias `dual_piper`) |
 
 The following examples use Bash or Zsh. Change the selection to run another robot:
 
@@ -104,14 +105,78 @@ python scripts/rule_based_agent.py \
 `--headless` hides the simulator window. Keep `--enable_cameras` to retain camera
 images and demonstrations. `--fast_physics` reduces physics computation and can
 change assembly outcomes; omit it to use the standard physics settings.
-This flag is available for R1Pro and R1 Lite.
+This flag is available for R1Pro, R1 Lite, and PiPER.
+
+### Dual PiPER
+
+```bash
+source scripts/env.sh
+ROCO_ROBOT_BUNDLE=piper ROCO_DATA_DIR="$PWD/data/piper" python scripts/rule_based_agent.py \
+  --task Template-Galaxea-Lab-External-Direct-v0 \
+  --num_envs 1 --enable_cameras
+```
+
+The official AgileX model and camera mounts match the taskBoardAssembly PiPER
+setup: two six-axis arms, 820 mm base separation, no movable torso, and a
+100 mm maximum jaw opening. The workcell midpoint is `(0.30, 0, 0.909)` metres,
+rotated 90 degrees about world Z to face the existing gearbox table. The main
+camera is 310 mm behind the bases and 460 mm above the table, tilted down 45
+degrees. All three cameras render 640×480 RGB and depth; optical centres and
+intrinsics are approximate. The main-camera focal length is 4.2 mm to cover the
+wider gearbox pickup area. The parts, randomization, and scoring are shared
+with the original gearbox task. The teacher uses joint commands and retains
+physical seating checks after release and arm parking.
+
+PiPER uses the full assembly task. The separate Galaxea recovery and ACT
+checkpoint tasks require their own PiPER policies. `--fast_physics` is also
+available for PiPER; evaluate its effect on contact outcomes before collection.
+
+The model is pinned to AgileX `piper_ros` revision
+`ac41fcbcdda598f01b51cf6175ed9a24d0dacadc`. Source geometry, MIT license, URDF,
+and checksums are bundled in `source/Galaxea_Lab_External/assets/Robots/PiPER`.
+Fetch the models with `git lfs pull`. To rebuild them, run
+`python scripts/prepare_piper_asset.py` in the activated simulator environment.
+
+Run the camera, gripper, reset and recording check with:
+
+```bash
+python scripts/check_piper.py --headless --enable_cameras --output data/piper_smoke
+```
+
+The output includes three camera images, a diagnostic HDF5 file and `report.json`.
+This short check is separate from an assembly-success evaluation:
+
+```bash
+python scripts/evaluate_r1pro.py --robot piper --headless --full-assembly \
+  --seed 42 --output data/piper_evaluation/seed42.json
+```
+
+Integration validation on Isaac Sim 5.1, seed 42:
+
+| Physics profile | Robot solver iterations | Final score | Simulated completion time |
+| --- | --- | --- | --- |
+| Default | 128 / 128 | 5 / 5 | 113.80 s |
+| `--fast_physics` | 32 / 8 | 5 / 5 | 111.35 s |
+
+Both runs verified all five parts after release, retreat and arm parking. The
+camera/reset/recording check also passed with 40 recorded frames, three RGB/depth
+streams, rigid finger coupling, and the 14-value action mapping. These are
+single-seed integration checks.
 
 ## Recordings
 
 For the assembly task above, demonstrations are saved as **HDF5 files** containing
 RGB and depth images from three cameras, joint states, actions, scores, and
 timestamps at 20 Hz. MP4 videos are not created automatically.
-The assembly policies allow torso motion; R1 Lite adjusts its torso during ring
+PiPER retains this project's 20 Hz HDF5 workflow. Its additional
+`observations/state`, `observations/velocity`, and `action` arrays use 14 values:
+left six joints, left full jaw opening, right six joints, right full jaw opening.
+Angles are radians and jaw openings are metres. The original per-gripper fields
+remain single-finger travel in metres; the 14-value arrays multiply those fields
+by two. Torso arrays have shape `(frames, 0)`. This is not the taskBoardAssembly
+30 Hz LeRobot container, so use separate datasets and reconcile formats before
+training across tasks.
+The Galaxea assembly policies allow torso motion; R1 Lite adjusts its torso during ring
 placement. Recordings include both commanded torso targets and measured joint
 states. Constant targets do not guarantee a stationary torso.
 
@@ -154,11 +219,29 @@ python scripts/collect_assembly_data.py \
   --fast_physics
 ```
 
-Use `--robot r1_lite` and a separate output folder for R1 Lite. For multiple
+Use `--robot r1_lite` and a separate output folder for R1 Lite.
+`--robot piper` selects PiPER with the same success acceptance checks. For multiple
 workers, give each one its own folder and a non-overlapping seed range. Cameras
 are enabled automatically. Each accepted seed folder contains `episode.hdf5`,
 episode metadata, a score trace, and a verification report. Failed attempts keep
 their logs but do not count toward the quota.
+
+To collect 100 PiPER successes and retain up to 20 final-score-4 attempts:
+
+```bash
+python scripts/collect_assembly_data.py \
+  --robot piper --successes 100 --score4-limit 20 --seed-start 42 --max-attempts 0 \
+  --episode-timeout 7200 --output /path/to/large-disk/piper_batch \
+  --runtime-label workstation-isaacsim5.1 --fast_physics
+```
+
+`--max-attempts 0` removes the attempt limit. Collection stops as soon as 100
+successes pass validation, even if fewer than 20 partial episodes were obtained.
+Only attempts ending at exactly 4/5 are eligible for this partial quota; they
+are saved as `episode_score4.hdf5` with `success=false`. The status file reports
+`successful_episodes` and `score4_episodes` separately. Three raw 640×480 RGB/depth
+streams require roughly 14 GB for a typical successful PiPER episode, so allow
+about 2 TB for this batch on a disk with sufficient free space.
 
 Keep the source and runtime unchanged during a batch. Use a dedicated checkout
 if development will continue while recordings are being generated.

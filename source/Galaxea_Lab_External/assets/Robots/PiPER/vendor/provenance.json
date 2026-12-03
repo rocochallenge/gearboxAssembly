@@ -1,0 +1,27 @@
+{
+  "repository": "https://github.com/agilexrobotics/piper_ros",
+  "revision": "ac41fcbcdda598f01b51cf6175ed9a24d0dacadc",
+  "model": "src/piper_description/urdf/piper_description_v100_camera.urdf",
+  "license": "MIT",
+  "files": {
+    "meshes/base_link.STL": "fd4a3d6d0266205fe3f725f048645be66592c23564db22e08b0807d5569b2c64",
+    "meshes/dae/base_link.dae": "3c9a5f47db03dfbaa75fc2a98135bd5c7d0e3661c2a601b7372bd04e3cfdb689",
+    "meshes/dae/camera_v3.dae": "c5b74840458937912aea866ca1f50d3eed6417aa390ad7066739415ba5bdcdd4",
+    "meshes/dae/link1.dae": "2bb0e08b05a4de1a1c3f073c59dde29335ba3cec9a020e0a09735108c0420b28",
+    "meshes/dae/link2.dae": "64e70cd8927b3f4d23f056f978e3f1004ca8d6f6a01843ef6a5e08075be2c6f3",
+    "meshes/dae/link3.dae": "c3f3f592868362852da55bdfc6fdbbfeef653bb8e226721dbdd448161f298d04",
+    "meshes/dae/link4.dae": "d74c2f686f8e42e0b71044afa29f2726cddfb346f4e2d92f8566489be5882a14",
+    "meshes/dae/link5.dae": "cb463d5e034adb780fea4a0b7d716d1b3b1de1535c728d747a3370bc347f95e2",
+    "meshes/dae/link7.dae": "7534447abb248829c447a8e19d84c6fb3903ab70ebc32dfd164abcc4099fc74a",
+    "meshes/dae/link8.dae": "662d36ce7edf3e1cbb887302f4499a76aff75ccf1996730fa63f2a30f749adda",
+    "meshes/link1.STL": "9ee6e1d67c0241f42a0dbaf5c676d19230375ed078ee1943bb8c4c37ab303d14",
+    "meshes/link2.STL": "0d37675b699b643f2e15348de99aed535fac10dc5f09a79b8e4b0acfaf4e0378",
+    "meshes/link3.STL": "e8ae51f17c0c7f6d67b753922e2cc269f5e8372a65734f859231639a64fe8fad",
+    "meshes/link4.STL": "efa33022976218f246f736a6133494b5d0e5486e8b50b52900c42f285ae85558",
+    "meshes/link5.STL": "a1c69d1c7f6f8c60e2c82331c0f444725200ed4053d3e5ec23aa82cb5db5b29f",
+    "meshes/link7.STL": "475a7d8db056524d7659fadf5a2c307d62791047b6214d733dfc7846ed1c613d",
+    "meshes/link8.STL": "3f88d534a85e28a33ef7d2061adacbd1d25214aa9325f9e464aad0f9e4b74606",
+    "urdf/piper_dual.urdf": "8776c631739abe070a5dab2b014cb26928a55f5f78ca225a915e0de452b2cd63",
+    "vendor/piper_description_v100_camera.urdf": "5d4174eeb96d445f32071a6582ae7b340fa23b91d84da1e807a7cc92e58e2739"
+  }
+}

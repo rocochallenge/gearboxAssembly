@@ -25,6 +25,7 @@ class R1ProSunMixin:
     # Twelve teeth: a +/-15 degree sweep covers one complete tooth pitch.
     SUN_SEARCH_SWEEP_RAD = math.radians(15.0)
     SUN_APPROACH_HEIGHT_M = 0.040
+    SUN_TRANSFER_HEIGHT_M = 0.080
     SUN_GRAVITY_SEATING = False
 
     def _sun_mesh_yaw(self, current_yaw, centre):
@@ -262,7 +263,7 @@ class R1ProSunMixin:
         orientation, offset = self._sun_target_transform(ee, gear, level)
 
         if state in ("transfer", "realign"):
-            height = 0.080 if state == "transfer" else 0.055
+            height = self.SUN_TRANSFER_HEIGHT_M if state == "transfer" else 0.055
             speed = 0.06 if state == "transfer" else 0.015
             if self._stable(xy < 0.0015 and abs(z - height) < 0.004 and tilt < 0.04):
                 self._transition("approach")

@@ -40,6 +40,8 @@ class GalaxeaLabAgentEnv(DirectRLEnv):
     cfg: GalaxeaLabAgentEnvCfg
 
     def __init__(self, cfg: GalaxeaLabAgentEnvCfg, render_mode: str | None = None, **kwargs):
+        if cfg.robot_bundle.name == "piper":
+            raise ValueError("PiPER currently supports Template-Galaxea-Lab-External-Direct-v0; this task needs a separate PiPER policy.")
         super().__init__(cfg, render_mode, **kwargs)
 
         print(f"--------------------------------INIT--------------------------------")

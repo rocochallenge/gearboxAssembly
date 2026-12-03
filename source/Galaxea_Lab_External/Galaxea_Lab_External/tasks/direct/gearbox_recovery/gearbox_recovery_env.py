@@ -46,6 +46,8 @@ class GalaxeaLabExternalEnv(DirectRLEnv):
         # Store use_action parameter
         self.use_action = use_action
         
+        if cfg.robot_bundle.name == "piper":
+            raise ValueError("PiPER currently supports Template-Galaxea-Lab-External-Direct-v0; this task needs a separate PiPER policy.")
         super().__init__(cfg, render_mode, **kwargs)
 
         print(f"--------------------------------INIT--------------------------------")

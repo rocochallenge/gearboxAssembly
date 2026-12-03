@@ -63,11 +63,13 @@ class GalaxeaLabExternalEnv(DirectRLEnv):
         self._left_gripper_action = torch.zeros(1, device=self.device)
         self._right_gripper_action = torch.zeros(1, device=self.device)
 
-        self._torso_joint_idx, _ = self.robot.find_joints(self.cfg.torso_joint_dof_name)
-
-        self._torso_joint1_idx, _ = self.robot.find_joints(self.cfg.torso_joint1_dof_name)
-        self._torso_joint2_idx, _ = self.robot.find_joints(self.cfg.torso_joint2_dof_name)
-        self._torso_joint3_idx, _ = self.robot.find_joints(self.cfg.torso_joint3_dof_name)
+        self._torso_joint_idx = (
+            self.robot.find_joints(self.cfg.torso_joint_dof_name)[0]
+            if self.cfg.torso_joint_dof_name else []
+        )
+        for i in (1, 2, 3):
+            ids = self.robot.find_joints(getattr(self.cfg, f"torso_joint{i}_dof_name"))[0] if self._torso_joint_idx else []
+            setattr(self, f"_torso_joint{i}_idx", ids)
 
         self._joint_idx = self._left_arm_joint_idx + self._right_arm_joint_idx + self._left_gripper_dof_idx + self._right_gripper_dof_idx
 
@@ -696,6 +698,12 @@ class GalaxeaLabExternalEnv(DirectRLEnv):
         self.robot.write_root_pose_to_sim(default_root_state[:, :7], env_ids)
         # self.robot.write_joint_state_to_sim(joint_pos, None, self._joint_idx, env_ids)
         self.robot.write_joint_position_to_sim(joint_pos, self._joint_idx, env_ids)
+        if self.cfg.robot_bundle.name == "piper":
+            # Restore both sides of the rigid mimic on every episode reset.
+            self.robot.write_joint_state_to_sim(
+                self.robot.data.default_joint_pos[env_ids],
+                self.robot.data.default_joint_vel[env_ids], env_ids=env_ids,
+            )
         # Seed every joint's position target from the default pose first: IsaacLab
         # zero-initialises joint_pos_target, so joints outside _joint_idx (e.g. the
         # second, directly driven finger of R1Pro's gripper) would otherwise be
@@ -704,12 +712,13 @@ class GalaxeaLabExternalEnv(DirectRLEnv):
         self.robot.set_joint_position_target(joint_pos, self._joint_idx, env_ids)
 
         # Write the default torso joint position to simulation
-        self.robot.write_joint_position_to_sim(torch.tensor(list(self.cfg.initial_torso_pos), device=self.device), self._torso_joint_idx, env_ids)
+        if self._torso_joint_idx:
+            self.robot.write_joint_position_to_sim(torch.tensor(list(self.cfg.initial_torso_pos), device=self.device), self._torso_joint_idx, env_ids)
 
-        # Set torso joint position limit
-        self.robot.write_joint_position_limit_to_sim(torch.tensor([self.cfg.initial_torso_pos[0], self.cfg.initial_torso_pos[0]], device=self.device), self._torso_joint1_idx, env_ids)
-        self.robot.write_joint_position_limit_to_sim(torch.tensor([self.cfg.initial_torso_pos[1], self.cfg.initial_torso_pos[1]], device=self.device), self._torso_joint2_idx, env_ids)
-        self.robot.write_joint_position_limit_to_sim(torch.tensor([self.cfg.initial_torso_pos[2], self.cfg.initial_torso_pos[2]], device=self.device), self._torso_joint3_idx, env_ids)
+            # Set torso joint position limit
+            self.robot.write_joint_position_limit_to_sim(torch.tensor([self.cfg.initial_torso_pos[0], self.cfg.initial_torso_pos[0]], device=self.device), self._torso_joint1_idx, env_ids)
+            self.robot.write_joint_position_limit_to_sim(torch.tensor([self.cfg.initial_torso_pos[1], self.cfg.initial_torso_pos[1]], device=self.device), self._torso_joint2_idx, env_ids)
+            self.robot.write_joint_position_limit_to_sim(torch.tensor([self.cfg.initial_torso_pos[2], self.cfg.initial_torso_pos[2]], device=self.device), self._torso_joint3_idx, env_ids)
 
 
         # self.head_camera.reset(env_ids)
@@ -938,7 +947,7 @@ class GalaxeaLabExternalEnv(DirectRLEnv):
         # A feedback policy can hold an arm and close/open its gripper in the
         # same action. Map by joint id so recordings retain those commanded
         # targets as well as the legacy arm-only/gripper-only actions.
-        current_pos = self.robot.data.joint_pos.clone()
+        current_pos = self.robot.data.joint_pos_target.clone()
         if self.env_step_joint_ids is not None:
             current_pos[:, self.env_step_joint_ids] = self.env_step_action
         self._left_arm_action = current_pos[:, self._left_arm_joint_idx]
@@ -979,13 +988,14 @@ class GalaxeaLabExternalEnv(DirectRLEnv):
             # empty-file fallback for reset-only smoke tests.
             arm_dofs = self.cfg.robot_bundle.num_arm_joints
             torso_dofs = len(self._torso_joint_idx)
+            height, width = self.cfg.head_camera_cfg.height, self.cfg.head_camera_cfg.width
             arrays = {
-                '/observations/head_rgb': np.empty((0, 240, 320, 3), dtype=np.uint8),
-                '/observations/left_hand_rgb': np.empty((0, 240, 320, 3), dtype=np.uint8),
-                '/observations/right_hand_rgb': np.empty((0, 240, 320, 3), dtype=np.uint8),
-                '/observations/head_depth': np.empty((0, 240, 320), dtype=np.float32),
-                '/observations/left_hand_depth': np.empty((0, 240, 320), dtype=np.float32),
-                '/observations/right_hand_depth': np.empty((0, 240, 320), dtype=np.float32),
+                '/observations/head_rgb': np.empty((0, height, width, 3), dtype=np.uint8),
+                '/observations/left_hand_rgb': np.empty((0, height, width, 3), dtype=np.uint8),
+                '/observations/right_hand_rgb': np.empty((0, height, width, 3), dtype=np.uint8),
+                '/observations/head_depth': np.empty((0, height, width), dtype=np.float32),
+                '/observations/left_hand_depth': np.empty((0, height, width), dtype=np.float32),
+                '/observations/right_hand_depth': np.empty((0, height, width), dtype=np.float32),
                 '/observations/left_arm_joint_pos': np.empty((0, arm_dofs), dtype=np.float32),
                 '/observations/right_arm_joint_pos': np.empty((0, arm_dofs), dtype=np.float32),
                 '/observations/left_gripper_joint_pos': np.empty((0,), dtype=np.float32),
@@ -1008,8 +1018,30 @@ class GalaxeaLabExternalEnv(DirectRLEnv):
             num_items = self._data_count
             arrays = {name: values[:num_items] for name, values in self._data_buffers.items()}
 
+        if self.cfg.robot_bundle.name == "piper":
+            # Match taskBoardAssembly's joint-space ordering and full jaw
+            # opening convention while retaining the native gearbox fields.
+            for output, group, arm_suffix, finger_suffix in (
+                ('/observations/state', '/observations', 'joint_pos', 'joint_pos'),
+                ('/observations/velocity', '/observations', 'joint_vel', 'joint_vel'),
+                ('/action', '/actions', 'action', 'action'),
+            ):
+                arrays[output] = np.concatenate([
+                    value for side in ('left', 'right')
+                    for value in (arrays[f'{group}/{side}_arm_{arm_suffix}'],
+                                  2 * arrays[f'{group}/{side}_gripper_{finger_suffix}'].reshape(-1, 1))
+                ], axis=-1)
+
         with h5py.File(output_file, 'w') as f:
             f.attrs['sim'] = True
+            f.attrs['robot'] = self.cfg.robot_bundle.name
+            f.attrs['gripper_units'] = 'single_finger_travel_metres'
+            if self.cfg.robot_bundle.name == "piper":
+                f.attrs['joint_vector_gripper_units'] = 'full_jaw_opening_metres'
+                f.attrs['joint_vector_order'] = [
+                    name for side in ('left', 'right')
+                    for name in ([f'{side}_arm_joint{i}' for i in range(1, 7)] + [f'{side}_jaw_opening'])
+                ]
             f.attrs['success'] = bool(success)
             # Record solver fidelity alongside demonstrations collected with
             # the optional faster physics profile.

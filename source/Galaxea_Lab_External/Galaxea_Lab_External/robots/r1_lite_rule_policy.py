@@ -30,7 +30,7 @@ from isaaclab.controllers import (
     DifferentialIKControllerCfg,
 )
 from isaaclab.managers import SceneEntityCfg
-from isaaclab.utils.math import quat_apply, quat_from_angle_axis, quat_mul, subtract_frame_transforms
+from isaaclab.utils.math import matrix_from_quat, quat_apply, quat_conjugate, quat_from_angle_axis, quat_mul, subtract_frame_transforms
 
 import carb.input
 from carb.input import KeyboardEventType
@@ -509,7 +509,12 @@ class R1LiteRulePolicy:
         controller.set_command(ik_commands)
         jacobian = robot.root_physx_view.get_jacobians()[
             :, ee_jacobi_idx, :, arm_entity_cfg.joint_ids
-        ]
+        ].clone()
+        # PhysX Jacobians are in world axes; the pose error below is in root
+        # axes. This matters for the rotated tabletop PiPER workcell.
+        world_to_root = matrix_from_quat(quat_conjugate(root_pose_w[:, 3:7]))
+        jacobian[:, :3] = world_to_root @ jacobian[:, :3]
+        jacobian[:, 3:] = world_to_root @ jacobian[:, 3:]
         joint_pos = robot.data.joint_pos[:, arm_entity_cfg.joint_ids]
         ee_pos_b, ee_quat_b = subtract_frame_transforms(
             root_pose_w[:, 0:3],

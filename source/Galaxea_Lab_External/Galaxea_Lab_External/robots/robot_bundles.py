@@ -39,6 +39,8 @@ from .recovery_rule_policy import RecoveryRulePolicy
 from .r1_lite_feedback_policy import R1LiteFeedbackPolicy
 from .r1_lite_recovery_rule_policy import R1LiteRecoveryRulePolicy
 from .r1_pro_rule_policy import R1ProRulePolicy, R1ProRecoveryRulePolicy
+from .piper import PIPER_CFG, PIPER_HEAD_CAMERA_CFG, PIPER_LEFT_CAMERA_CFG, PIPER_RIGHT_CAMERA_CFG
+from .piper_rule_policy import PiperRulePolicy, PiperRecoveryPolicy
 
 
 def _torso_pos_from_cfg(cfg: ArticulationCfg) -> tuple[float, ...]:
@@ -80,7 +82,7 @@ class RobotBundle:
     left_gripper_dof_name: str
     right_gripper_dof_name: str
     gripper_collision_link_names: tuple[str, ...]
-    torso_joint_pattern: str
+    torso_joint_pattern: str | None
     initial_torso_pos: tuple[float, ...]
     rule_policy_class: type
     recovery_rule_policy_class: type
@@ -176,6 +178,27 @@ GALAXEA_R1_PRO_BUNDLE = RobotBundle(
 )
 
 
+PIPER_BUNDLE = RobotBundle(
+    name="piper",
+    articulation_cfg=PIPER_CFG,
+    head_camera_cfg=PIPER_HEAD_CAMERA_CFG,
+    left_hand_camera_cfg=PIPER_LEFT_CAMERA_CFG,
+    right_hand_camera_cfg=PIPER_RIGHT_CAMERA_CFG,
+    num_arm_joints=6,
+    left_arm_joint_pattern="left_arm_joint.*",
+    right_arm_joint_pattern="right_arm_joint.*",
+    left_gripper_dof_name="left_gripper_finger_joint1",
+    right_gripper_dof_name="right_gripper_finger_joint1",
+    gripper_collision_link_names=tuple(
+        f"{side}_gripper_finger_link{i}" for side in ("left", "right") for i in (1, 2)
+    ),
+    torso_joint_pattern=None,
+    initial_torso_pos=(),
+    rule_policy_class=PiperRulePolicy,
+    recovery_rule_policy_class=PiperRecoveryPolicy,
+)
+
+
 # The default remains R1Pro for existing entrypoints.  A process can select a
 # different embodiment before importing the task package, which lets data
 # generation scripts run different robots concurrently without editing source:
@@ -185,6 +208,8 @@ GALAXEA_R1_PRO_BUNDLE = RobotBundle(
 # The env_cfg classes read this value at import/class-definition time, so the
 # variable must be exported before the Python process starts.
 _ROBOT_BUNDLES = {
+    "piper": PIPER_BUNDLE,
+    "dual_piper": PIPER_BUNDLE,
     "r1": GALAXEA_R1_BUNDLE,
     "r1_lite": GALAXEA_R1_LITE_BUNDLE,
     "r1lite": GALAXEA_R1_LITE_BUNDLE,

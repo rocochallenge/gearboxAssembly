@@ -15,12 +15,13 @@ from isaaclab.app import AppLauncher
 from assembly_dataset import source_manifest, write_json
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--robot", choices=("r1_pro", "r1_lite"), required=True)
+parser.add_argument("--robot", choices=("r1_pro", "r1_lite", "piper"), required=True)
 parser.add_argument("--seed", type=int, required=True)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--source-commit", required=True)
 parser.add_argument("--runtime-label", required=True)
 parser.add_argument("--fast_physics", action="store_true")
+parser.add_argument("--keep-score4", action="store_true", help="Save unsuccessful attempts whose final score is exactly 4")
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
 if not args.enable_cameras:
@@ -41,7 +42,7 @@ from Galaxea_Lab_External.robots.physics_profiles import use_fast_physics
 from Galaxea_Lab_External.tasks.direct.galaxea_lab_external.galaxea_lab_external_env import GalaxeaLabExternalEnv
 from Galaxea_Lab_External.tasks.direct.galaxea_lab_external.galaxea_lab_external_env_cfg import GalaxeaLabExternalEnvCfg
 
-loaded_source_manifest = source_manifest(Path(__file__).resolve().parents[1])
+loaded_source_manifest = source_manifest(Path(__file__).resolve().parents[1], args.robot)
 
 
 def snapshot(env):
@@ -69,18 +70,20 @@ class RecordingEnv(GalaxeaLabExternalEnv):
         return self.score_tensor.to(torch.float32)
 
     def _write_hdf5_episode(self, success):
-        if not success:
+        if not success and (not args.keep_score4 or int(self.score_tensor.item()) != 4):
             return
         self.save_hdf5_file_name = str(args.output / "episode.partial.hdf5")
         super()._write_hdf5_episode(success)
-        self.collection_recording = "episode.partial.hdf5"
+        self.collection_recording = (
+            "episode.partial.hdf5" if success else "fail/fail_score4_episode.partial.hdf5"
+        )
 
 
 cfg = GalaxeaLabExternalEnvCfg()
 cfg.seed = args.seed
 cfg.sim.device = args.device
 cfg.record_data = True
-cfg.keep_failed = None
+cfg.keep_failed = 4 if args.keep_score4 else None
 cfg.num_rerenders_on_reset = 5
 if args.fast_physics:
     use_fast_physics(cfg)
@@ -113,6 +116,12 @@ try:
                 if bool(terminated.item() or truncated.item()) or record["failure"]:
                     break
             recording = getattr(env, "collection_recording", None)
+            # Policy failures may end the loop before the environment resets.
+            # In that case the current buffers still contain the final frame.
+            if recording is None and args.keep_score4 and record["assembly_score"] == 4:
+                with contextlib.redirect_stdout(log):
+                    env._write_hdf5_episode(success=False)
+                recording = getattr(env, "collection_recording", None)
             success = record["assembly_score"] == 5 and record["verified_fifth"] and recording is not None
             result = {
                 **record,
@@ -146,6 +155,7 @@ try:
                         h.attrs[key] = result[key]
                     h.attrs["isaac_sim_version"] = json.dumps(result["isaac_sim_version"])
                     h.attrs["verified_after_release_and_parking"] = bool(record["verified_fifth"])
+                    h.attrs["final_score"] = record["assembly_score"]
             write_json(args.output / "episode.json", result)
             print(json.dumps({"assembly_success": bool(success), "output": str(args.output)}), flush=True)
 finally:

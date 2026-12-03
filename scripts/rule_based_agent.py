@@ -22,7 +22,7 @@ parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--no_action", action="store_true", default=False, help="Do not apply actions to the robot.")
 parser.add_argument(
     "--fast_physics", action="store_true",
-    help="Use 32/8 solver iterations for R1Pro or R1 Lite (default 128/128); keeps timestep and cameras unchanged.",
+    help="Use 32/8 solver iterations for R1Pro, R1 Lite or PiPER (default 128/128); keeps timestep and cameras unchanged.",
 )
 parser.add_argument(
     "--keep_failed",
